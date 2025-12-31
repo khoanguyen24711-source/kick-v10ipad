@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>V27 FUSION PRO - ULTIMATE</title>
+    <style>
+        :root { --bg: #050505; --accent: #ff3b30; --green: #4cd964; --danger: #ff0000; --card: #1c1c1e; }
+        body { background: var(--bg); color: #fff; font-family: -apple-system, sans-serif; margin: 0; padding: 0; overflow: hidden; }
+        
+        /* ユーザー指定通りのタブ構成 */
+        .main-tabs { display: flex; background: #111; border-bottom: 2px solid var(--accent); overflow-x: auto; position: sticky; top: 0; z-index: 100; -webkit-overflow-scrolling: touch; }
+        .m-tab { padding: 15px 18px; font-size: 11px; color: #888; white-space: nowrap; cursor: pointer; flex-shrink: 0; }
+        .m-tab.active { color: #fff; background: var(--accent); font-weight: bold; }
+        .m-tab.danger-tab { color: var(--danger); border: 1px solid var(--danger); margin: 5px; border-radius: 5px; animation: blink 1.2s infinite; }
+        @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+
+        .content { padding: 15px; display: none; height: calc(100vh - 150px); overflow-y: auto; }
+        .content.active { display: block; }
+
+        /* 受信リストのカードデザイン */
+        .scan-card { 
+            background: var(--card); border-radius: 12px; padding: 15px; margin-bottom: 12px; 
+            display: flex; justify-content: space-between; align-items: center; 
+            border-left: 5px solid var(--green);
+        }
+        .scan-name { font-size: 16px; font-weight: bold; color: var(--green); }
+        .btn-replay { background: var(--green); color: #000; border: none; padding: 12px 20px; border-radius: 8px; font-weight: bold; }
+
+        /* 全強制切断ボタン */
+        .btn-total-kill { 
+            background: linear-gradient(180deg, #600, #f00); color: #fff; border: 4px solid #fff; 
+            width: 100%; height: 200px; border-radius: 20px; font-size: 24px; font-weight: bold; 
+            box-shadow: 0 0 30px var(--danger);
+        }
+
+        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .btn { background: var(--card); border: 1px solid #333; color: #fff; padding: 20px 10px; border-radius: 12px; font-size: 14px; font-weight: bold; }
+        .log { position: fixed; bottom: 0; width: 100%; background: #000; color: #0f0; font-size: 10px; padding: 8px; border-top: 1px solid #333; height: 40px; }
+    </style>
+</head>
+<body>
+
+<div class="main-tabs">
+    <div class="m-tab active" onclick="setTab(event,'tab1')">MAIN JP</div>
+    <div class="m-tab" onclick="setTab(event,'tab2')">GLOBAL</div>
+    <div class="m-tab" onclick="setTab(event,'tab3')">BUDGET</div>
+    <div class="m-tab" onclick="setTab(event,'tab4')">PRO/ETC</div>
+    <div class="m-tab" style="color:var(--green)" onclick="setTab(event,'tab5')">📡 ANALYSIS</div>
+    <div class="m-tab danger-tab" onclick="setTab(event,'tab6')">⚠️ DANGER</div>
+</div>
+
+<div id="tab1" class="content active">
+    <div class="grid">
+        <button class="btn" onclick="send(0,1)">SONY</button>
+        <button class="btn" onclick="send(1,1)">Panasonic</button>
+        <button class="btn" onclick="send(2,1)">Sharp</button>
+        <button class="btn" onclick="send(3,1)">Toshiba</button>
+        <button class="btn" onclick="send(6,1)">Mitsubishi</button>
+    </div>
+</div>
+
+<div id="tab5" class="content">
+    <div id="scanHistory"></div>
+</div>
+
+<div id="tab6" class="content">
+    <button class="btn-total-kill" onclick="send(99,1)">全システム<br>強制切断</button>
+</div>
+
+<div class="log" id="log">> SYSTEM STANDBY...</div>
+
+<script>
+    let bChar;
+    const S_UUID = "4fafc201-1fb5-459e-8fcc-c5c9c331914b";
+    const C_UUID = "beb5483e-36e1-4688-b7f5-ea07361b26a8";
+    const DB = { "414404FB": "EPSON PJ", "20DF10EF": "LG TV", "A90": "SONY TV" };
+
+    function setTab(e, id) {
+        document.querySelectorAll('.content').forEach(c => c.classList.remove('active'));
+        document.querySelectorAll('.m-tab').forEach(t => t.classList.remove('active'));
+        document.getElementById(id).classList.add('active');
+        e.currentTarget.classList.add('active');
+    }
+
+    async function conn() {
+        try {
+            const dev = await navigator.bluetooth.requestDevice({ filters: [{ name: "V27_ULTIMATE_BT" }], optionalServices: [S_UUID] });
+            const g = await dev.gatt.connect();
+            const s = await g.getPrimaryService(S_UUID);
+            bChar = await s.getCharacteristic(C_UUID);
+            await bChar.startNotifications();
+            bChar.addEventListener('characteristicvaluechanged', (e) => {
+                const raw = new TextDecoder().decode(e.target.value);
+                if(raw.startsWith("SCAN:")) addScan(raw.split(":")[1]);
+            });
+            log("CONNECTED.");
+        } catch (e) { log("ERR: " + e); }
+    }
+
+    function addScan(code) {
+        const h = document.getElementById('scanHistory');
+        const name = DB[code.toUpperCase()] || "不明な赤外線";
+        const div = document.createElement('div');
+        div.className = 'scan-card';
+        div.innerHTML = `<div><div class="scan-name">${name}</div><small>${code}</small></div><button class="btn-replay" onclick="send(99,0)">放つ</button>`;
+        h.prepend(div);
+    }
+
+    async function send(m, c) { if(!bChar) await conn(); bChar.writeValue(new Uint8Array([m, c])); }
+    function log(m) { document.getElementById('log').innerText = "> " + m; }
+</script>
+</body>
+</html>
